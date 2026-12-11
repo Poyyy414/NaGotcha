@@ -6,10 +6,10 @@ export function ProtectedRoute({ allowedRole, children }) {
   const location = useLocation()
 
   if (!user) {
-    return <Navigate replace to="/login" state={{ from: location.pathname }} />
+    return <Navigate replace to="/login" state={{ from: `${location.pathname}${location.search}` }} />
   }
 
-  if (user.role !== allowedRole) {
+  if (allowedRole && user.role !== allowedRole) {
     return <Navigate replace to={user.role === 'admin' ? '/admin' : '/home'} />
   }
 

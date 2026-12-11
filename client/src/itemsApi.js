@@ -1,7 +1,8 @@
+import { notifySessionExpired } from './sessionEvents.js'
+
 function messageFrom(payload, fallback) {
   return typeof payload?.message === 'string' ? payload.message : fallback
 }
-
 function fieldErrorsFrom(payload) {
   if (!payload?.errors || typeof payload.errors !== 'object') return {}
   return Object.fromEntries(
@@ -33,6 +34,7 @@ async function requestItems(path, { method = 'GET', body, signal } = {}) {
   }
 
   if (!response.ok) {
+    if (response.status === 401) notifySessionExpired()
     const error = new Error(messageFrom(payload, 'The request could not be completed.'))
     error.fieldErrors = fieldErrorsFrom(payload)
     error.status = response.status
@@ -58,4 +60,10 @@ export const itemsApi = {
   get: (id, signal) => requestItems(`/api/items/${encodeURIComponent(id)}`, { signal }),
   getMine: (id) => requestItems(`/api/items/mine/${encodeURIComponent(id)}`),
   update: (id, body) => requestItems(`/api/items/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  submitClaim: (id, proofDescription) => requestItems(
+    `/api/items/${encodeURIComponent(id)}/claims`,
+    { method: 'POST', body: { proof_description: proofDescription } },
+  ),
+  listMyClaims: () => requestItems('/api/claims/mine'),
 }
+

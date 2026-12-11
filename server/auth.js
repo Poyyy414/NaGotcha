@@ -32,7 +32,7 @@ function publicUser(user) {
   }
 }
 
-function issueSession(res, user) {
+export function issueSession(res, user) {
   const token = jwt.sign(
     { sub: String(user.user_id), sv: user.session_version || 0 },
     jwtSecret,

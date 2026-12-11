@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AuthContext } from './authContext.js'
+import { sessionExpiredEvent } from './sessionEvents.js'
 
 class AuthRequestError extends Error {
   constructor(message, status = 0, fieldErrors = {}, code = '') {
@@ -96,7 +97,7 @@ export function AuthProvider({ children }) {
       return currentUser
     } catch (error) {
       if (error.status === 401 || error.status === 403) {
-        setSessionError('')
+        setSessionError(error.message === 'Not signed in.' ? '' : 'Your session expired. Sign in again to continue.')
         setUser(null)
         return null
       }
@@ -108,13 +109,21 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
-  const refreshSession = useCallback(() => checkSession(true), [checkSession])
+  const refreshSession = useCallback(() => checkSession(false), [checkSession])
 
   // Session state updates after /me resolves, not synchronously in this effect.
   // oxlint-disable react/set-state-in-effect
   useEffect(() => {
     checkSession(false)
   }, [checkSession])
+  useEffect(() => {
+    function expireSession() {
+      setUser(null)
+      setSessionError('Your session expired. Sign in again to continue.')
+    }
+    window.addEventListener(sessionExpiredEvent, expireSession)
+    return () => window.removeEventListener(sessionExpiredEvent, expireSession)
+  }, [])
   // oxlint-enable react/set-state-in-effect
 
   const login = useCallback(async (credentials) => {

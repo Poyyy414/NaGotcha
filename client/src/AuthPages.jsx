@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { BrandLogo } from './BrandLogo.jsx'
 import { useAuth } from './useAuth.js'
+import { consumeSessionRedirect } from './sessionEvents.js'
 
-function Mark() {
-  return (
-    <svg aria-hidden="true" className="h-7 w-7" fill="none" viewBox="0 0 32 32">
-      <path d="M5 8.5 16 3l11 5.5v15L16 29 5 23.5v-15Z" stroke="currentColor" strokeWidth="2" />
-      <path d="m11 16 3.2 3.2L21.5 12" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" />
-    </svg>
-  )
+function focusFirstError() {
+  window.requestAnimationFrame(() => document.querySelector('[aria-invalid="true"]')?.focus())
 }
 
 function AuthShell({ children, mode = 'login' }) {
@@ -17,18 +14,15 @@ function AuthShell({ children, mode = 'login' }) {
       <aside className="relative flex min-h-[220px] flex-col justify-between overflow-hidden bg-primary px-6 py-7 text-white sm:px-10 md:min-h-screen md:px-12 md:py-10 lg:px-16">
         <div className="absolute -right-20 -top-24 h-72 w-72 rounded-full border-[36px] border-white/5" aria-hidden="true" />
         <div className="absolute -bottom-36 -left-20 h-80 w-80 rounded-full border-[44px] border-gold/10" aria-hidden="true" />
-        <Link aria-label="NaGotcha! home" className="relative z-10 inline-flex w-fit items-center gap-3 rounded-sm font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold" to="/">
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-white/10 text-gold"><Mark /></span>
-          <span className="text-xl">NaGotcha!</span>
-        </Link>
+        <Link aria-label="NaGotcha! home" className="relative z-10 inline-flex w-fit rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold" to="/"><BrandLogo inverse /></Link>
         <div className="relative z-10 mt-8 max-w-lg md:my-auto md:py-16">
           <p className="text-xs font-bold uppercase tracking-[0.22em] text-gold">Naga College Foundation</p>
           <h1 className="mt-4 max-w-md text-3xl font-bold leading-tight tracking-tight sm:text-4xl lg:text-5xl">
-            {mode === 'login' ? 'Lost something? Found your way.' : 'A campus community that cares.'}
+            {mode === 'login' ? <>Campus belongings,<br /><b className="text-gold">found together.</b></> : <>A campus community<br /><b className="text-gold">that cares.</b></>}
           </h1>
           <p className="mt-4 max-w-md text-sm leading-6 text-white/80 sm:text-base sm:leading-7">
             {mode === 'login'
-              ? 'Sign in to reconnect lost belongings with the people who miss them.'
+              ? 'A clear, secure way for the NCF community to report, identify, and return lost items.'
               : 'Join NaGotcha! and help make returning lost belongings a little easier.'}
           </p>
           <div className="mt-7 hidden items-center gap-3 text-sm text-white/80 md:flex">
@@ -118,10 +112,13 @@ function AuthForm({ mode }) {
   const [errors, setErrors] = useState({})
   const [serverError, setServerError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [sessionRedirect] = useState(consumeSessionRedirect)
   const registrationNotice = location.state?.notice
+  const sessionNotice = sessionRedirect.notice
+  const returnTo = location.state?.from || sessionRedirect.returnTo || '/home'
 
   if (user) {
-    return <Navigate replace to={user.role === 'admin' ? '/admin' : '/home'} />
+    return <Navigate replace to="/home" />
   }
 
   function updateField(event) {
@@ -145,7 +142,10 @@ function AuthForm({ mode }) {
 
     setErrors(nextErrors)
     setServerError('')
-    if (Object.keys(nextErrors).length) return
+    if (Object.keys(nextErrors).length) {
+      focusFirstError()
+      return
+    }
 
     setSubmitting(true)
     try {
@@ -164,11 +164,11 @@ function AuthForm({ mode }) {
           },
         })
       } else {
-        const authenticatedUser = await login({
+        await login({
           email: values.email.trim(),
           password: values.password,
         })
-        navigate(authenticatedUser.role === 'admin' ? '/admin' : '/home', { replace: true })
+        navigate(returnTo.startsWith('/') ? returnTo : '/home', { replace: true })
       }
     } catch (error) {
       if (error.code === 'EMAIL_NOT_VERIFIED' || error.code === 'VERIFICATION_EMAIL_FAILED') {
@@ -184,6 +184,7 @@ function AuthForm({ mode }) {
       }
       setErrors((current) => ({ ...current, ...(error.fieldErrors || {}) }))
       setServerError(error.message || 'Something went wrong. Please try again.')
+      focusFirstError()
     } finally {
       setSubmitting(false)
     }
@@ -209,9 +210,14 @@ function AuthForm({ mode }) {
             {registrationNotice}
           </p>
         )}
-        {sessionError && (
+        {sessionNotice && (
           <p className="mt-5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="status">
-            Existing session could not be checked: {sessionError} You can still try to sign in.
+            {sessionNotice}
+          </p>
+        )}
+        {!sessionNotice && sessionError && (
+          <p className="mt-5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="status">
+            {sessionError}
           </p>
         )}
         {serverError && (

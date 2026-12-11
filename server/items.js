@@ -155,7 +155,10 @@ function withPhotoUrl(item) {
   return { ...item, photo_url: imageUrl(item.image_name) }
 }
 
-function publicItem(item, { pendingHandover = false, viewerId = null } = {}) {
+function publicItem(
+  item,
+  { pendingHandover = false, viewerId = null, viewerHasClaim = false, viewerCanClaim = false } = {},
+) {
   if (item.image_name && !cloudName) return null
   const isReporter = viewerId !== null && String(viewerId) === String(item.reporter_id)
   const isPendingHandover = item.report_type === 'found' && pendingHandover
@@ -172,11 +175,13 @@ function publicItem(item, { pendingHandover = false, viewerId = null } = {}) {
     photo_url: imageUrl(item.image_name),
     reporter_label: 'NCF community member',
     pending_handover: isPendingHandover,
+    has_claim: viewerHasClaim,
     can_claim: Boolean(
-      viewerId !== null &&
+      viewerCanClaim &&
       item.status === 'active' &&
       item.report_type === 'found' &&
       !isPendingHandover &&
+      !viewerHasClaim &&
       !isReporter
     ),
     is_reporter: isReporter,
@@ -202,6 +207,22 @@ async function openClaimItemIds(itemIds) {
     .from('claims')
     .select('item_id')
     .in('item_id', itemIds)
+    .in('status', ['pending', 'approved'])
+  return {
+    ids: new Set((data || []).map((claim) => String(claim.item_id))),
+    error,
+  }
+}
+
+async function viewerClaimItemIds(itemIds, viewerId) {
+  if (!itemIds.length || viewerId === null || viewerId === undefined) {
+    return { ids: new Set(), error: null }
+  }
+  const { data, error } = await supabase
+    .from('claims')
+    .select('item_id')
+    .in('item_id', itemIds)
+    .eq('claimant_id', viewerId)
     .in('status', ['pending', 'approved'])
   return {
     ids: new Set((data || []).map((claim) => String(claim.item_id))),
@@ -322,15 +343,24 @@ router.get('/', optionalAuth, async (req, res) => {
     return res.status(500).json({ message: 'Could not load items. Please try again.' })
   }
 
-  const approvedClaims = await approvedClaimItemIds(items.map((item) => item.item_id))
-  if (approvedClaims.error) {
-    console.error('Loading approved claim states failed:', approvedClaims.error.code || 'unknown')
+  const itemIds = items.map((item) => item.item_id)
+  const [approvedClaims, viewerClaims] = await Promise.all([
+    approvedClaimItemIds(itemIds),
+    viewerClaimItemIds(itemIds, req.user?.user_id),
+  ])
+  if (approvedClaims.error || viewerClaims.error) {
+    console.error(
+      'Loading claim states failed:',
+      approvedClaims.error?.code || viewerClaims.error?.code || 'unknown',
+    )
     return res.status(500).json({ message: 'Could not load items. Please try again.' })
   }
 
   const results = items.map((item) => publicItem(item, {
     pendingHandover: approvedClaims.ids.has(String(item.item_id)),
     viewerId: req.user?.user_id ?? null,
+    viewerHasClaim: viewerClaims.ids.has(String(item.item_id)),
+    viewerCanClaim: req.user?.role === 'user',
   }))
   if (results.some((item) => !item)) {
     return res.status(503).json({ message: 'Photo display is not configured on the server.' })
@@ -474,20 +504,78 @@ router.get('/:id', optionalAuth, async (req, res) => {
   }
   if (!item) return res.status(404).json({ message: 'Item not found.' })
 
-  const approvedClaims = await approvedClaimItemIds([item.item_id])
-  if (approvedClaims.error) {
-    console.error('Loading item claim state failed:', approvedClaims.error.code || 'unknown')
+  const [approvedClaims, viewerClaims] = await Promise.all([
+    approvedClaimItemIds([item.item_id]),
+    viewerClaimItemIds([item.item_id], req.user?.user_id),
+  ])
+  if (approvedClaims.error || viewerClaims.error) {
+    console.error(
+      'Loading item claim state failed:',
+      approvedClaims.error?.code || viewerClaims.error?.code || 'unknown',
+    )
     return res.status(500).json({ message: 'Could not load this item. Please try again.' })
   }
 
   const result = publicItem(item, {
     pendingHandover: approvedClaims.ids.has(String(item.item_id)),
     viewerId: req.user?.user_id ?? null,
+    viewerHasClaim: viewerClaims.ids.has(String(item.item_id)),
+    viewerCanClaim: req.user?.role === 'user',
   })
   if (!result) {
     return res.status(503).json({ message: 'Photo display is not configured on the server.' })
   }
   return res.json({ item: result })
+})
+
+router.post('/:id/claims', requireAuth, async (req, res) => {
+  if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(Number(req.params.id))) {
+    return res.status(404).json({ message: 'Item not found.' })
+  }
+  if (req.user.role !== 'user') {
+    return res.status(403).json({ message: 'Only campus users can submit claims.' })
+  }
+
+  const errors = {}
+  for (const field of Object.keys(req.body || {})) {
+    if (field !== 'proof_description') errors[field] = 'This field is not accepted.'
+  }
+  const proof = typeof req.body?.proof_description === 'string'
+    ? req.body.proof_description.trim()
+    : ''
+  if (!proof) errors.proof_description = 'Describe private details that prove this item is yours.'
+  else if (proof.length > 1000) errors.proof_description = 'Use 1000 characters or fewer.'
+  if (Object.keys(errors).length) {
+    return res.status(400).json({ message: 'Check your ownership proof and try again.', errors })
+  }
+
+  const { data, error } = await supabase
+    .from('claims')
+    .insert({
+      item_id: Number(req.params.id),
+      claimant_id: req.user.user_id,
+      proof_description: proof,
+    })
+    .select('claim_id, item_id, proof_description, status, review_note, created_at, reviewed_at')
+    .single()
+
+  if (error) {
+    const conflict = error.code === '23505' || (
+      error.code === 'P0001' && /own report|approved|active found|pending handover/i.test(error.message || '')
+    )
+    if (conflict) {
+      return res.status(409).json({
+        message: error.code === '23505'
+          ? 'You already have an open claim for this item.'
+          : error.message,
+      })
+    }
+    if (error.code === '23503') return res.status(404).json({ message: 'Item not found.' })
+    console.error('Submitting item claim failed:', error.code || 'unknown')
+    return res.status(500).json({ message: 'Could not submit your claim. Please try again.' })
+  }
+
+  return res.status(201).json({ claim: data })
 })
 
 router.patch('/:id', requireAuth, parsePhoto, async (req, res) => {

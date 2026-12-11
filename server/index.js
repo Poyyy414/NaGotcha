@@ -14,6 +14,10 @@ const [
   { default: authRouter },
   { default: itemsRouter },
   { default: adminItemsRouter },
+  { default: claimsRouter },
+  { default: adminClaimsRouter },
+  { default: adminUsersRouter },
+  { default: profileRouter },
 ] =
   await Promise.all([
     import('express'),
@@ -21,6 +25,10 @@ const [
     import('./auth.js'),
     import('./items.js'),
     import('./adminItems.js'),
+    import('./claims.js'),
+    import('./adminClaims.js'),
+    import('./adminUsers.js'),
+    import('./profile.js'),
   ]);
 
 const app = express();
@@ -29,5 +37,9 @@ app.use(cookieParser());
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.use('/api/auth', authRouter);
 app.use('/api/items', itemsRouter);
+app.use('/api/claims', claimsRouter);
+app.use('/api/profile', profileRouter);
 app.use('/api/admin/items', adminItemsRouter);
-app.listen(5000, () => console.log('API on http://localhost:5000'));
+app.use('/api/admin/users', adminUsersRouter);
+app.use('/api/admin', adminClaimsRouter);
+app.listen(5000);

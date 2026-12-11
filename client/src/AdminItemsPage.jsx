@@ -2,91 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ITEM_CATEGORIES } from '../../shared/itemCategories.mjs'
 import { adminApi } from './adminApi.js'
-import { useAuth } from './useAuth.js'
-
-function formatDate(value) {
-  if (!value) return 'Date unavailable'
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? new Date(`${value}T00:00:00`)
-    : new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('en-PH', {
-    day: 'numeric', month: 'short', year: 'numeric',
-  }).format(date)
-}
-
-function ReviewBadge({ status }) {
-  const [label, color] = {
-    pending: ['Pending review', 'bg-amber-100 text-amber-900'],
-    approved: ['Approved', 'bg-emerald-100 text-emerald-900'],
-    rejected: ['Rejected', 'bg-red-100 text-red-800'],
-  }[status] || ['Unknown', 'bg-ink/10 text-ink']
-  return <span className={`rounded-full px-2.5 py-1 text-xs font-bold uppercase ${color}`}>{label}</span>
-}
-
-function ReportPhoto({ item, className = '' }) {
-  if (item?.photo_url) {
-    return <img alt={`Photo of ${item.title}`} className={`bg-light object-cover ${className}`} src={item.photo_url} />
-  }
-  return (
-    <div className={`grid place-items-center bg-light px-5 text-center text-sm font-semibold text-primary ${className}`} role="img" aria-label={`No photo available for ${item?.title || 'this report'}`}>
-      No photo available
-    </div>
-  )
-}
-
-function AdminShell({ children }) {
-  const { user, logout } = useAuth()
-  const [loggingOut, setLoggingOut] = useState(false)
-  const [logoutError, setLogoutError] = useState('')
-
-  async function handleLogout() {
-    setLoggingOut(true)
-    setLogoutError('')
-    try {
-      await logout()
-    } catch (error) {
-      setLogoutError(error.message || 'Unable to log out.')
-      setLoggingOut(false)
-    }
-  }
-
-  return (
-    <main className="min-h-screen bg-[#f4f7f4] text-ink lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
-      <aside className="bg-deep px-5 py-5 text-white lg:flex lg:min-h-screen lg:flex-col lg:px-6 lg:py-7">
-        <Link className="inline-flex items-center gap-2 rounded-sm text-xl font-extrabold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold" to="/admin/items">
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-gold text-deep">⌕</span>
-          NaGotcha!
-        </Link>
-        <p className="mt-1 pl-11 text-[0.65rem] font-bold uppercase tracking-[0.2em] text-gold">Admin portal</p>
-        <nav aria-label="Administrator navigation" className="mt-6 flex flex-wrap gap-2 lg:flex-col">
-          <Link className="rounded-lg bg-white/10 px-4 py-3 text-sm font-semibold text-white" to="/admin/items">Item reports</Link>
-          <Link className="rounded-lg px-4 py-3 text-sm font-semibold text-white/80 hover:bg-white/10 hover:text-white" to="/browse">Browse items</Link>
-        </nav>
-        <div className="mt-6 rounded-xl border border-white/10 bg-white/5 p-4 lg:mt-auto">
-          <p className="text-xs font-bold uppercase tracking-wide text-gold">Administrator access</p>
-          <p className="mt-2 break-words text-sm font-semibold">{user.full_name || user.email}</p>
-          <p className="mt-1 text-xs text-white/65">Review submitted campus reports.</p>
-        </div>
-        {logoutError && <p className="mt-3 text-sm text-red-200" role="alert">{logoutError}</p>}
-        <button className="mt-3 min-h-11 rounded-lg border border-white/20 px-4 text-left text-sm font-semibold hover:bg-white/10 disabled:opacity-60" disabled={loggingOut} onClick={handleLogout} type="button">
-          {loggingOut ? 'Logging out…' : 'Log out'}
-        </button>
-      </aside>
-      <div className="min-w-0 px-4 py-6 sm:px-7 lg:px-9 lg:py-8">{children}</div>
-    </main>
-  )
-}
-
-function LoadingRows() {
-  return (
-    <div className="space-y-3" role="status" aria-label="Loading item reports">
-      {Array.from({ length: 5 }, (_, index) => <div className="h-16 animate-pulse rounded-lg bg-primary/10" key={index} />)}
-    </div>
-  )
-}
+import { AdminShell, LoadingRows, ReportPhoto, ReviewBadge } from './AdminShared.jsx'
+import { formatDate } from './adminUtils.js'
+import { useConfirmDialog } from './useConfirmDialog.jsx'
 
 function AdminItemsPage() {
+  const { confirm, confirmationDialog } = useConfirmDialog()
   const [searchParams, setSearchParams] = useSearchParams()
   const query = searchParams.toString()
   const [items, setItems] = useState([])
@@ -188,7 +109,15 @@ function AdminItemsPage() {
       return
     }
     const verb = decision === 'approved' ? 'approve' : 'reject'
-    if (!window.confirm(`${verb[0].toUpperCase()}${verb.slice(1)} “${selectedItem.title}”?`)) return
+    const accepted = await confirm({
+      title: `${verb[0].toUpperCase()}${verb.slice(1)} this report?`,
+      message: decision === 'approved'
+        ? `“${selectedItem.title}” will become visible in Browse.`
+        : `“${selectedItem.title}” will stay hidden and the reporter will see your rejection reason.`,
+      confirmLabel: decision === 'approved' ? 'Approve report' : 'Reject report',
+      tone: decision === 'rejected' ? 'danger' : 'primary',
+    })
+    if (!accepted) return
 
     setReviewing(decision)
     setReasonError('')
@@ -215,7 +144,8 @@ function AdminItemsPage() {
   }
 
   return (
-    <AdminShell>
+    <AdminShell active="items">
+      {confirmationDialog}
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Administration</p>

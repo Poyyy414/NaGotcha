@@ -10,7 +10,7 @@ const adminItemColumns = `
   item_id, reporter_id, title, description, category, location_text, item_date,
   report_type, status, image_name, created_at, review_status, reviewed_by,
   reviewed_at, review_note,
-  reporter:users!items_reporter_id_fkey(full_name, email)
+  reporter:users!items_reporter_id_fkey(full_name, email, deleted_at)
 `
 
 cloudinary.config({
@@ -41,8 +41,8 @@ function adminItem(item) {
       ? cloudinary.url(item.image_name, { secure: true })
       : null,
     reporter: {
-      name: reporter?.full_name || 'Unknown community member',
-      email: reporter?.email || 'Email unavailable',
+      name: reporter?.deleted_at ? 'Deleted user' : (reporter?.full_name || 'Unknown community member'),
+      email: reporter?.deleted_at ? 'Account deleted' : (reporter?.email || 'Email unavailable'),
     },
   }
 }

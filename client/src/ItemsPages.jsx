@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { itemsApi } from './itemsApi.js'
 import { useAuth } from './useAuth.js'
+import { StatusBadge } from './StatusBadge.jsx'
+import { WorkspaceLayout } from './WorkspaceLayout.jsx'
+import { useConfirmDialog } from './useConfirmDialog.jsx'
 import { ITEM_CATEGORIES } from '../../shared/itemCategories.mjs'
 
 const today = new Date().toISOString().slice(0, 10)
@@ -13,70 +16,6 @@ const emptyValues = {
   description: '',
   location_text: '',
   item_date: today,
-}
-
-function WorkspaceLayout({ children }) {
-  const { user, logout } = useAuth()
-  const [logoutError, setLogoutError] = useState('')
-  const [loggingOut, setLoggingOut] = useState(false)
-
-  async function handleLogout() {
-    setLogoutError('')
-    setLoggingOut(true)
-    try {
-      await logout()
-    } catch (error) {
-      setLogoutError(error.message || 'Unable to log out. Please try again.')
-    } finally {
-      setLoggingOut(false)
-    }
-  }
-
-  return (
-    <main className="min-h-screen bg-light px-4 py-5 text-ink sm:px-7 sm:py-8">
-      <header className="mx-auto flex max-w-6xl flex-col gap-4 rounded-2xl bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-7">
-        <Link
-          className="w-fit rounded-sm text-xl font-extrabold tracking-tight text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
-          to={user?.role === 'admin' ? '/admin' : user ? '/home' : '/browse'}
-        >
-          NaGotcha!
-        </Link>
-        <nav aria-label="Main navigation" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-semibold">
-          {user && (
-            <Link className="rounded-sm text-ink hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" to={user.role === 'admin' ? '/admin' : '/home'}>Home</Link>
-          )}
-          <Link className="rounded-sm text-ink hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" to="/browse">Browse items</Link>
-          {user?.role === 'user' && (
-            <>
-              <Link className="rounded-sm text-ink hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" to="/report">Report an item</Link>
-              <Link className="rounded-sm text-ink hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" to="/my-reports">My reports</Link>
-            </>
-          )}
-          {user ? (
-            <button
-              className="rounded-lg border border-primary px-3 py-2 text-primary transition hover:bg-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60"
-              disabled={loggingOut}
-              onClick={handleLogout}
-              type="button"
-            >
-              {loggingOut ? 'Logging out…' : 'Log out'}
-            </button>
-          ) : (
-            <>
-              <Link className="rounded-sm text-primary hover:text-deep focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" to="/login">Sign in</Link>
-              <Link className="rounded-lg bg-primary px-3 py-2 text-white transition hover:bg-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" to="/signup">Create account</Link>
-            </>
-          )}
-        </nav>
-      </header>
-      {logoutError && (
-        <p className="mx-auto mt-4 max-w-6xl rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
-          {logoutError}
-        </p>
-      )}
-      <div className="mx-auto mt-6 max-w-6xl">{children}</div>
-    </main>
-  )
 }
 
 function FormField({ id, label, error, children, hint }) {
@@ -121,6 +60,10 @@ function validate(values) {
     errors.item_date = 'Item date cannot be in the future.'
   }
   return errors
+}
+
+function focusFirstInvalid() {
+  window.requestAnimationFrame(() => document.querySelector('[aria-invalid="true"]')?.focus())
 }
 
 function ReportItemPage() {
@@ -283,7 +226,10 @@ function ReportItemPage() {
     const validationErrors = validate(values)
     setErrors(validationErrors)
     setServerError('')
-    if (Object.keys(validationErrors).length) return
+    if (Object.keys(validationErrors).length) {
+      focusFirstInvalid()
+      return
+    }
 
     const body = new FormData()
     for (const [field, value] of Object.entries(values)) body.append(field, value)
@@ -300,6 +246,7 @@ function ReportItemPage() {
     } catch (error) {
       setErrors(error.fieldErrors || {})
       setServerError(error.message || 'Could not save your report. Please try again.')
+      focusFirstInvalid()
     } finally {
       setSubmitting(false)
     }
@@ -582,31 +529,23 @@ function ReportItemPage() {
   )
 }
 
-function statusLabel(status) {
-  return status === 'returned' ? 'Returned' : status === 'archived' ? 'Archived' : 'Active'
-}
-
 function ReviewStatusBadge({ item }) {
-  const meta = {
-    pending: ['Pending review', 'bg-amber-100 text-amber-900'],
-    approved: ['Approved', 'bg-emerald-100 text-emerald-900'],
-    rejected: ['Rejected', 'bg-red-100 text-red-800'],
-  }[item.review_status] || ['Pending review', 'bg-amber-100 text-amber-900']
-  return (
-    <span className={`rounded-full px-3 py-1 text-xs font-bold uppercase ${meta[1]}`}>
-      {meta[0]}
-    </span>
-  )
+  return <StatusBadge status={item.review_status === 'pending' ? 'pending-review' : item.review_status} />
 }
 
 function MyReportsPage() {
+  const { confirm, confirmationDialog } = useConfirmDialog()
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [pageError, setPageError] = useState('')
   const [pendingId, setPendingId] = useState(null)
+  const [retryKey, setRetryKey] = useState(0)
 
   useEffect(() => {
     let active = true
+    // oxlint-disable-next-line react/set-state-in-effect
+    setLoading(true)
+    setPageError('')
     itemsApi.listMine()
       .then(({ items: reports }) => {
         if (active) setItems(reports)
@@ -620,10 +559,16 @@ function MyReportsPage() {
     return () => {
       active = false
     }
-  }, [])
+  }, [retryKey])
 
   async function archiveItem(item) {
-    if (!window.confirm(`Archive "${item.title}"?`)) return
+    const accepted = await confirm({
+      title: 'Archive this report?',
+      message: `“${item.title}” will no longer appear in active listings. You can still keep its report history.`,
+      confirmLabel: 'Archive report',
+      tone: 'danger',
+    })
+    if (!accepted) return
     setPageError('')
     setPendingId(item.item_id)
     try {
@@ -640,6 +585,7 @@ function MyReportsPage() {
 
   return (
     <WorkspaceLayout>
+      {confirmationDialog}
       <section>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -656,9 +602,10 @@ function MyReportsPage() {
         </div>
 
         {pageError && (
-          <p className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
-            {pageError}
-          </p>
+          <div className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
+            <p>{pageError}</p>
+            <button className="mt-2 min-h-11 font-bold underline underline-offset-4" onClick={() => setRetryKey((value) => value + 1)} type="button">Try again</button>
+          </div>
         )}
         {loading ? (
           <p className="mt-6 rounded-xl bg-white p-6 text-sm font-medium shadow-sm" role="status">Loading your reports…</p>
@@ -671,14 +618,14 @@ function MyReportsPage() {
             </Link>
           </div>
         ) : (
-          <ul className="mt-6 grid gap-4 lg:grid-cols-2">
+          <ul className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {items.map((item) => (
               <li className="overflow-hidden rounded-2xl bg-white shadow-sm" key={item.item_id}>
-                <article className="flex h-full flex-col sm:flex-row">
+                <article className="flex h-full flex-col">
                   {item.photo_url && (
                     <img
                       alt={`Photo of ${item.title}`}
-                      className="h-52 w-full bg-light object-cover sm:h-auto sm:w-40 sm:shrink-0"
+                      className="h-52 w-full bg-light object-cover"
                       src={item.photo_url}
                     />
                   )}
@@ -689,9 +636,7 @@ function MyReportsPage() {
                       }`}>
                         {item.report_type}
                       </span>
-                      <span className="rounded-full bg-ink/5 px-3 py-1 text-xs font-semibold text-ink/75">
-                        {statusLabel(item.status)}
-                      </span>
+                      <StatusBadge status={item.status} />
                       <ReviewStatusBadge item={item} />
                     </div>
                     <h2 className="mt-3 break-words text-xl font-bold text-deep">{item.title}</h2>
@@ -728,6 +673,103 @@ function MyReportsPage() {
                         </button>
                       )}
                     </div>
+                  </div>
+                </article>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </WorkspaceLayout>
+  )
+}
+
+function ClaimStatusBadge({ status }) {
+  const mapped = status === 'approved' ? 'claim-approved' : status === 'rejected' ? 'claim-rejected' : 'pending'
+  return <StatusBadge status={mapped} />
+}
+
+function MyClaimsPage() {
+  const [claims, setClaims] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [pageError, setPageError] = useState('')
+  const [retryKey, setRetryKey] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    // oxlint-disable-next-line react/set-state-in-effect
+    setLoading(true)
+    setPageError('')
+    itemsApi.listMyClaims()
+      .then(({ claims: result }) => {
+        if (active) setClaims(result)
+      })
+      .catch((error) => {
+        if (active) setPageError(error.message || 'Could not load your claims.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [retryKey])
+
+  return (
+    <WorkspaceLayout>
+      <section>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Your activity</p>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight text-deep">My claims</h1>
+            <p className="mt-2 text-sm leading-6 text-ink/70">Track ownership requests and read the administrator's decision.</p>
+          </div>
+          <Link className="inline-flex min-h-12 w-fit items-center justify-center rounded-lg border border-primary px-5 py-3 text-sm font-semibold text-primary" to="/my-reports">View my reports</Link>
+        </div>
+
+        {pageError && (
+          <div className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
+            <p>{pageError}</p>
+            <button className="mt-2 font-bold underline underline-offset-4" onClick={() => setRetryKey((value) => value + 1)} type="button">Try again</button>
+          </div>
+        )}
+        {loading ? (
+          <p className="mt-6 rounded-xl bg-white p-6 text-sm font-medium shadow-sm" role="status">Loading your claims…</p>
+        ) : claims.length === 0 ? (
+          <div className="mt-6 rounded-2xl bg-white p-8 text-center shadow-sm sm:p-12">
+            <h2 className="text-xl font-bold text-deep">No claims yet</h2>
+            <p className="mt-2 text-sm text-ink/70">Claims you submit for found items will appear here.</p>
+            <Link className="mt-5 inline-flex font-semibold text-primary underline underline-offset-4" to="/browse">Browse found items</Link>
+          </div>
+        ) : (
+          <ul className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {claims.map((claim) => (
+              <li className="overflow-hidden rounded-2xl bg-white shadow-sm" key={claim.claim_id}>
+                <article className="flex h-full flex-col">
+                  {claim.item.photo_url ? (
+                    <img alt={`Photo of ${claim.item.title}`} className="h-48 w-full bg-light object-cover" src={claim.item.photo_url} />
+                  ) : (
+                    <div aria-label={`No photo available for ${claim.item.title}`} className="grid h-32 w-full place-items-center bg-light text-sm font-semibold text-primary" role="img">No photo available</div>
+                  )}
+                  <div className="min-w-0 flex-1 p-5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ClaimStatusBadge status={claim.status} />
+                      {claim.item.status === 'returned' && <StatusBadge status="returned" />}
+                    </div>
+                    <h2 className="mt-3 break-words text-xl font-bold text-deep">{claim.item.title}</h2>
+                    <p className="mt-1 text-sm text-ink/65">{claim.item.category} · Submitted {formatItemDate(claim.created_at?.slice(0, 10))}</p>
+                    <p className="mt-4 text-xs font-bold uppercase tracking-wide text-ink/50">Your private proof</p>
+                    <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-ink/75">{claim.proof_description}</p>
+                    {claim.status === 'pending' && <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">An administrator has not decided this claim yet.</p>}
+                    {claim.review_note && (
+                      <p className={`mt-4 rounded-lg p-3 text-sm ${claim.status === 'rejected' ? 'bg-red-50 text-red-800' : 'bg-light text-ink'}`}>
+                        <span className="font-bold">Administrator note:</span> {claim.review_note}
+                      </p>
+                    )}
+                    {claim.reviewed_at && <p className="mt-2 text-xs text-ink/55">Decided {formatItemDate(claim.reviewed_at.slice(0, 10))}</p>}
+                    {claim.item.status === 'active' && (
+                      <Link className="mt-5 inline-flex min-h-10 items-center rounded-lg border border-primary px-3.5 py-2 text-sm font-semibold text-primary" to={`/items/${encodeURIComponent(claim.item_id)}`}>View item</Link>
+                    )}
                   </div>
                 </article>
               </li>
@@ -777,14 +819,7 @@ function ItemPhoto({ item, className = '' }) {
 }
 
 function PublicStatusBadge({ item }) {
-  const pending = item.pending_handover
-  return (
-    <span className={`rounded-full px-2.5 py-1 text-[0.68rem] font-bold uppercase tracking-wide ${
-      pending ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-900'
-    }`}>
-      {pending ? 'Pending handover' : 'Active'}
-    </span>
-  )
+  return <StatusBadge status={item.pending_handover ? 'pending-handover' : 'active'} />
 }
 
 function ReportTypeBadge({ type }) {
@@ -801,7 +836,7 @@ function ReportTypeBadge({ type }) {
 function BrowseItemCard({ item }) {
   return (
     <li className="min-w-0">
-      <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-ink/10 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg hover:shadow-deep/10">
+      <article className="user-item-card flex h-full flex-col overflow-hidden rounded-2xl border border-ink/10 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg hover:shadow-deep/10">
         <div className="relative">
           <ItemPhoto className="aspect-[16/10] w-full" item={item} />
           <div className="absolute left-3 top-3">
@@ -955,9 +990,9 @@ function BrowseItemsPage() {
 
   return (
     <WorkspaceLayout>
-      <section>
+      <section className="user-page">
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Campus lost and found</p>
-        <div className="mt-2 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="user-page-title mt-2 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-3xl font-bold tracking-tight text-deep sm:text-4xl">Browse items</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-ink/70">
@@ -969,7 +1004,7 @@ function BrowseItemsPage() {
           </p>
         </div>
 
-        <div className="mt-6 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm sm:p-5">
+        <div className="browse-filter-panel rounded-2xl border border-ink/10 bg-white p-4 shadow-sm sm:p-5">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <div className="md:col-span-2 xl:col-span-1">
               <label className="mb-2 block text-sm font-semibold text-ink" htmlFor="browse-search">Search</label>
@@ -984,17 +1019,13 @@ function BrowseItemsPage() {
               />
             </div>
             <div>
-              <label className="mb-2 block text-sm font-semibold text-ink" htmlFor="browse-type">Report type</label>
-              <select
-                className={controlClass(false)}
-                id="browse-type"
-                onChange={(event) => setFilter('report_type', event.target.value)}
-                value={searchParams.get('report_type') || ''}
-              >
-                <option value="">All types</option>
-                <option value="lost">Lost</option>
-                <option value="found">Found</option>
-              </select>
+              <span className="mb-2 block text-sm font-semibold text-ink" id="browse-type-label">Report type</span>
+              <div aria-labelledby="browse-type-label" className="flex min-h-12 rounded-lg bg-light p-1" role="group">
+                {[["", 'All'], ['lost', 'Lost'], ['found', 'Found']].map(([value, label]) => {
+                  const selected = (searchParams.get('report_type') || '') === value
+                  return <button aria-pressed={selected} className={`flex-1 rounded-md px-2 text-sm font-semibold ${selected ? 'border border-ink/10 bg-white text-deep' : 'text-ink/65'}`} key={label} onClick={() => setFilter('report_type', value)} type="button">{label}</button>
+                })}
+              </div>
             </div>
             <div>
               <label className="mb-2 block text-sm font-semibold text-ink" htmlFor="browse-category">Category</label>
@@ -1061,7 +1092,7 @@ function BrowseItemsPage() {
           </div>
         ) : (
           <>
-            <ul className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+            <ul className="user-item-grid mt-6 grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
               {items.map((item) => <BrowseItemCard item={item} key={item.item_id} />)}
             </ul>
             {pagination.total_pages > 1 && (
@@ -1107,12 +1138,17 @@ function BrowseItemsPage() {
 function ItemDetailsPage() {
   const { id } = useParams()
   const { user } = useAuth()
+  const { confirm, confirmationDialog } = useConfirmDialog()
   const [item, setItem] = useState(null)
   const [loading, setLoading] = useState(true)
   const [pageError, setPageError] = useState('')
   const [notFound, setNotFound] = useState(false)
   const [retryKey, setRetryKey] = useState(0)
   const [claimNotice, setClaimNotice] = useState('')
+  const [claimOpen, setClaimOpen] = useState(false)
+  const [proof, setProof] = useState('')
+  const [proofError, setProofError] = useState('')
+  const [submittingClaim, setSubmittingClaim] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -1122,6 +1158,9 @@ function ItemDetailsPage() {
     setPageError('')
     setNotFound(false)
     setClaimNotice('')
+    setClaimOpen(false)
+    setProof('')
+    setProofError('')
 
     itemsApi.get(id, controller.signal)
       .then(({ item: result }) => setItem(result))
@@ -1136,6 +1175,40 @@ function ItemDetailsPage() {
 
     return () => controller.abort()
   }, [id, retryKey])
+
+  async function submitClaim(event) {
+    event.preventDefault()
+    const cleanProof = proof.trim()
+    if (!cleanProof) {
+      setProofError('Describe private details that prove this item is yours.')
+      return
+    }
+    if (cleanProof.length > 1000) {
+      setProofError('Use 1000 characters or fewer.')
+      return
+    }
+    const accepted = await confirm({
+      title: 'Submit this claim?',
+      message: 'Your private ownership proof will be sent securely to administrators for review.',
+      confirmLabel: 'Submit claim',
+    })
+    if (!accepted) return
+    setSubmittingClaim(true)
+    setProofError('')
+    setClaimNotice('')
+    try {
+      await itemsApi.submitClaim(id, cleanProof)
+      setItem((current) => ({ ...current, can_claim: false, has_claim: true }))
+      setClaimOpen(false)
+      setProof('')
+      setClaimNotice('Claim submitted privately. Track the decision in My Claims.')
+    } catch (error) {
+      setProofError(error.fieldErrors?.proof_description || '')
+      setClaimNotice(error.message || 'Could not submit your claim.')
+    } finally {
+      setSubmittingClaim(false)
+    }
+  }
 
   if (loading) {
     return (
@@ -1175,6 +1248,7 @@ function ItemDetailsPage() {
 
   return (
     <WorkspaceLayout>
+      {confirmationDialog}
       <Link className="inline-flex rounded-sm text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" to="/browse">
         ← Back to browse
       </Link>
@@ -1218,11 +1292,29 @@ function ItemDetailsPage() {
           {item.can_claim && user && (
             <button
               className="mt-6 min-h-12 w-full rounded-lg bg-primary px-5 py-3 text-sm font-semibold text-white transition hover:bg-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              onClick={() => setClaimNotice('The claim form will be added in the next feature. No claim has been submitted.')}
+              onClick={() => { setClaimOpen(true); setClaimNotice('') }}
               type="button"
             >
               Claim this item
             </button>
+          )}
+          {item.has_claim && (
+            <p className="mt-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
+              You already have an open claim for this item. <Link className="underline underline-offset-4" to="/my-claims">View My Claims</Link>.
+            </p>
+          )}
+          {claimOpen && (
+            <form className="mt-6 rounded-xl border border-primary/20 bg-light p-4" onSubmit={submitClaim}>
+              <label className="block text-sm font-bold text-ink" htmlFor="ownership-proof">Private ownership proof</label>
+              <p className="mt-1 text-xs leading-5 text-ink/60">Describe identifying marks, contents, or another detail that is not visible in the public report. Only you and administrators can see this.</p>
+              <textarea aria-describedby={proofError ? 'ownership-proof-error' : 'ownership-proof-hint'} aria-invalid={Boolean(proofError)} className={`mt-3 min-h-32 w-full resize-y rounded-lg border bg-white px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-primary/25 ${proofError ? 'border-red-500' : 'border-ink/20'}`} id="ownership-proof" maxLength={1000} onChange={(event) => { setProof(event.target.value); setProofError('') }} value={proof} />
+              <p className="mt-1 text-xs text-ink/55" id="ownership-proof-hint">{proof.length}/1000 characters</p>
+              {proofError && <p className="mt-2 text-sm text-red-700" id="ownership-proof-error">{proofError}</p>}
+              <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                <button className="min-h-11 rounded-lg border border-ink/20 px-4 text-sm font-semibold" disabled={submittingClaim} onClick={() => { setClaimOpen(false); setProofError('') }} type="button">Cancel</button>
+                <button className="min-h-11 rounded-lg bg-primary px-4 text-sm font-bold text-white disabled:opacity-60" disabled={submittingClaim} type="submit">{submittingClaim ? 'Submitting…' : 'Submit claim'}</button>
+              </div>
+            </form>
           )}
           {!user && item.report_type === 'found' && !item.pending_handover && (
             <p className="mt-6 text-sm text-ink/70">
@@ -1240,4 +1332,4 @@ function ItemDetailsPage() {
   )
 }
 
-export { BrowseItemsPage, ItemDetailsPage, MyReportsPage, ReportItemPage }
+export { BrowseItemsPage, ItemDetailsPage, MyClaimsPage, MyReportsPage, ReportItemPage }
