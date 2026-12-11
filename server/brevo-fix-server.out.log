@@ -1,0 +1,38 @@
+
+> server@1.0.0 dev
+> node --watch index.js
+
+API on http://localhost:5000
+Completed running 'index.js'. Waiting for file changes before restarting...
+Restarting 'index.js'
+API on http://localhost:5000
+Restarting 'index.js'
+API on http://localhost:5000
+Completed running 'index.js'. Waiting for file changes before restarting...
+Restarting 'index.js'
+Restarting 'index.js'
+API on http://localhost:5000
+Restarting 'index.js'
+API on http://localhost:5000
+Restarting 'index.js'
+API on http://localhost:5000
+Failed running 'index.js'. Waiting for file changes before restarting...
+Restarting 'index.js'
+Restarting 'index.js'
+API on http://localhost:5000
+Completed running 'index.js'. Waiting for file changes before restarting...
+Restarting 'index.js'
+API on http://localhost:5000
+Completed running 'index.js'. Waiting for file changes before restarting...
+Restarting 'index.js'
+API on http://localhost:5000
+Completed running 'index.js'. Waiting for file changes before restarting...
+Restarting 'index.js'
+API on http://localhost:5000
+Completed running 'index.js'. Waiting for file changes before restarting...
+Restarting 'index.js'
+API on http://localhost:5000
+Completed running 'index.js'. Waiting for file changes before restarting...
+Restarting 'index.js'
+API on http://localhost:5000
+Completed running 'index.js'. Waiting for file changes before restarting...
