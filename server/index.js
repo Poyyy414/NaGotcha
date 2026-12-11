@@ -11,6 +11,7 @@ dotenv.config({
 const [
   { default: express },
   { default: cookieParser },
+  { default: cors },
   { default: authRouter },
   { default: itemsRouter },
   { default: adminItemsRouter },
@@ -22,6 +23,7 @@ const [
   await Promise.all([
     import('express'),
     import('cookie-parser'),
+    import('cors'),
     import('./auth.js'),
     import('./items.js'),
     import('./adminItems.js'),
@@ -34,6 +36,14 @@ const [
 const app = express();
 app.use(express.json());
 app.use(cookieParser());
+const allowedOrigins = (process.env.FRONTEND_URL || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+app.use(cors({
+  origin: allowedOrigins.length ? allowedOrigins : false,
+  credentials: true,
+}));
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.use('/api/auth', authRouter);
 app.use('/api/items', itemsRouter);

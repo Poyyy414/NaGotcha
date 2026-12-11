@@ -1,9 +1,10 @@
 import { notifySessionExpired } from './sessionEvents.js'
+import { apiBase } from './apiBase.js'
 
 async function adminRequest(path, { method = 'GET', body, signal } = {}) {
   let response
   try {
-    response = await fetch(path, {
+    response = await fetch(`${apiBase}${path}`, {
       credentials: 'include',
       method,
       headers: body ? { 'Content-Type': 'application/json' } : undefined,

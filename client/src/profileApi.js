@@ -1,9 +1,10 @@
 import { notifySessionExpired } from './sessionEvents.js'
+import { apiBase } from './apiBase.js'
 
 async function profileRequest(path = '', { method = 'GET', body, signal } = {}) {
   let response
   try {
-    response = await fetch(`/api/profile${path}`, {
+    response = await fetch(`${apiBase}/api/profile${path}`, {
       credentials: 'include',
       method,
       headers: body ? { 'Content-Type': 'application/json' } : undefined,

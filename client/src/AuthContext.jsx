@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AuthContext } from './authContext.js'
 import { sessionExpiredEvent } from './sessionEvents.js'
+import { apiBase } from './apiBase.js'
 
 class AuthRequestError extends Error {
   constructor(message, status = 0, fieldErrors = {}, code = '') {
@@ -44,7 +45,7 @@ function messageFrom(payload, fallback) {
 async function requestAuth(path, options = {}) {
   let response
   try {
-    response = await fetch(`/api/auth/${path}`, {
+    response = await fetch(`${apiBase}/api/auth/${path}`, {
       credentials: 'include',
       headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
       method: options.method || 'GET',

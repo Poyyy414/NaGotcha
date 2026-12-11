@@ -1,4 +1,5 @@
 import { notifySessionExpired } from './sessionEvents.js'
+import { apiBase } from './apiBase.js'
 
 function messageFrom(payload, fallback) {
   return typeof payload?.message === 'string' ? payload.message : fallback
@@ -14,7 +15,7 @@ async function requestItems(path, { method = 'GET', body, signal } = {}) {
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
   let response
   try {
-    response = await fetch(path, {
+    response = await fetch(`${apiBase}${path}`, {
       credentials: 'include',
       method,
       headers: body && !isFormData ? { 'Content-Type': 'application/json' } : undefined,
