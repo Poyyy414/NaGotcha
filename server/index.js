@@ -42,4 +42,5 @@ app.use('/api/profile', profileRouter);
 app.use('/api/admin/items', adminItemsRouter);
 app.use('/api/admin/users', adminUsersRouter);
 app.use('/api/admin', adminClaimsRouter);
-app.listen(5000);
+const port = process.env.PORT || 5000;
+app.listen(port, '0.0.0.0');
