@@ -225,8 +225,7 @@ Server syntax and smoke checks:
 
 ```powershell
 cd server
-node --check index.js
-node --check scripts/seed_demo.mjs
+npm run check
 npm run dev
 curl.exe http://localhost:5000/api/health
 ```
@@ -312,6 +311,16 @@ This error comes from an older non-rerunnable migration copy. Use the guarded re
 - Read the server log for the provider status/code; the API intentionally sends a generic safe message to the browser.
 
 The recipient being Gmail is not itself a reason to change the sender configuration.
+
+### A deployed React route returns `Not Found` after refresh
+
+The production frontend is a Render Static Site, so React Router needs one Render rewrite rule. In the frontend service, open **Settings > Redirects/Rewrites** and add:
+
+| Source | Destination | Action |
+| --- | --- | --- |
+| `/*` | `/index.html` | `Rewrite` |
+
+Redeploy, then directly open a nested URL such as `/signup` or `/my-reports`. The Express server also serves `client/dist` with an SPA fallback when both builds are deployed together, but that cannot configure a separate Render Static Site's CDN.
 
 ### Photo upload returns 503 or 502
 

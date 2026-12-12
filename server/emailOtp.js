@@ -19,13 +19,16 @@ export function hashIp(ip) {
 }
 
 export async function sendOtpEmail(email, code, purpose) {
-  const apiKey = process.env.BREVO_API_KEY
-  const senderEmail = process.env.BREVO_SENDER_EMAIL
+  const apiKey = process.env.BREVO_API_KEY?.trim()
+  const senderEmail = process.env.BREVO_SENDER_EMAIL?.trim().toLowerCase()
 
   if (!apiKey || !senderEmail) {
     throw new Error(
       'Brevo is not configured. Set BREVO_API_KEY and BREVO_SENDER_EMAIL.',
     )
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(senderEmail)) {
+    throw new Error('BREVO_SENDER_EMAIL must be a valid verified sender address.')
   }
 
   const verification = purpose === 'signup'
@@ -73,6 +76,13 @@ export async function sendOtpEmail(email, code, purpose) {
     console.error(
       `Brevo email request failed with status ${response.status} (${providerCode}): ${providerMessage}`,
     )
+    if (response.status === 401) {
+      console.error('Brevo rejected BREVO_API_KEY. Replace the revoked, invalid, or non-API key in the deployment environment, then restart/redeploy.')
+    } else if (response.status === 403) {
+      console.error('Brevo denied the request. Check the verified sender, account activation, and Authorized IPs settings.')
+    } else if (response.status === 429) {
+      console.error('Brevo rate or sending limits were reached. Check the transactional email quota before retrying.')
+    }
     throw new Error('The email could not be sent. Please try again later.')
   }
 }

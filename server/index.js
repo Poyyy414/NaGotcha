@@ -1,9 +1,12 @@
 import dotenv from 'dotenv';
-import { dirname, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const serverDirectory = dirname(fileURLToPath(import.meta.url));
+
 dotenv.config({
-  path: resolve(dirname(fileURLToPath(import.meta.url)), '.env'),
+  path: resolve(serverDirectory, '.env'),
   override: true,
   quiet: true,
 });
@@ -52,5 +55,25 @@ app.use('/api/profile', profileRouter);
 app.use('/api/admin/items', adminItemsRouter);
 app.use('/api/admin/users', adminUsersRouter);
 app.use('/api/admin', adminClaimsRouter);
+
+// Keep unknown API requests as JSON errors instead of returning the React app.
+app.use('/api', (req, res) => {
+  res.status(404).json({ message: 'API route not found.' });
+});
+
+// When the client has been built, serve it from Express and send index.html for
+// extensionless browser routes so React Router can handle refreshes/deep links.
+// Separate static-site deployments still need their host's SPA rewrite rule.
+const clientDistDirectory = resolve(serverDirectory, '..', 'client', 'dist');
+const clientIndexFile = resolve(clientDistDirectory, 'index.html');
+if (existsSync(clientIndexFile)) {
+  app.use(express.static(clientDistDirectory));
+  app.use((req, res, next) => {
+    const acceptsHtml = req.accepts('html');
+    if (req.method !== 'GET' || !acceptsHtml || extname(req.path)) return next();
+    return res.sendFile(clientIndexFile);
+  });
+}
+
 const port = process.env.PORT || 5000;
 app.listen(port, '0.0.0.0');
