@@ -7,6 +7,7 @@ import { generateOtp, hashIp, hashOtp, sendOtpEmail } from './emailOtp.js'
 const router = Router()
 const cookieName = 'nagotcha_session'
 const sessionDurationMs = 7 * 24 * 60 * 60 * 1000
+const usesCrossSiteCookie = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true'
 const otpDurationMs = 10 * 60 * 1000
 const genericForgotMessage = 'If an account exists for this email, we sent a code.'
 const jwtSecret = process.env.JWT_SECRET
@@ -17,8 +18,9 @@ if (!jwtSecret) {
 
 const cookieOptions = {
   httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+  secure: usesCrossSiteCookie,
+  sameSite: usesCrossSiteCookie ? 'none' : 'lax',
+  partitioned: usesCrossSiteCookie,
   path: '/',
   maxAge: sessionDurationMs,
 }
@@ -44,8 +46,9 @@ export function issueSession(res, user) {
 function clearSession(res) {
   res.clearCookie(cookieName, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+    secure: usesCrossSiteCookie,
+    sameSite: usesCrossSiteCookie ? 'none' : 'lax',
+    partitioned: usesCrossSiteCookie,
     path: '/',
   })
 }

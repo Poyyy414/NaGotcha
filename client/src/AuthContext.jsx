@@ -98,7 +98,7 @@ export function AuthProvider({ children }) {
       return currentUser
     } catch (error) {
       if (error.status === 401 || error.status === 403) {
-        setSessionError(error.message === 'Not signed in.' ? '' : 'Your session expired. Sign in again to continue.')
+        setSessionError(error.message === 'Not signed in.' ? '' : 'Your session ended or could not be verified. Sign in again to continue.')
         setUser(null)
         return null
       }
@@ -120,7 +120,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     function expireSession() {
       setUser(null)
-      setSessionError('Your session expired. Sign in again to continue.')
+      setSessionError('Your session ended or could not be verified. Sign in again to continue.')
     }
     window.addEventListener(sessionExpiredEvent, expireSession)
     return () => window.removeEventListener(sessionExpiredEvent, expireSession)
@@ -128,18 +128,30 @@ export function AuthProvider({ children }) {
   // oxlint-enable react/set-state-in-effect
 
   const login = useCallback(async (credentials) => {
-    const { payload } = await requestAuth('login', {
+    await requestAuth('login', {
       method: 'POST',
       body: credentials,
     })
-    const currentUser = userFrom(payload) || await checkSession(false)
+    let currentUser
+    try {
+      const { payload } = await requestAuth('me')
+      currentUser = userFrom(payload)
+    } catch (error) {
+      if (error.status === 401) {
+        throw new AuthRequestError(
+          'Your browser blocked the sign-in cookie. Allow cookies for NaGotcha and sign in again.',
+          401,
+        )
+      }
+      throw error
+    }
     if (!currentUser) {
       throw new AuthRequestError('Sign-in succeeded, but the server did not return an authenticated session.')
     }
     setSessionError('')
     setUser(currentUser)
     return currentUser
-  }, [checkSession])
+  }, [])
 
   const register = useCallback(async (details) => {
     const { payload } = await requestAuth('register', {
@@ -150,10 +162,11 @@ export function AuthProvider({ children }) {
   }, [])
 
   const verifyEmail = useCallback(async (details) => {
-    const { payload } = await requestAuth('verify-email', {
+    await requestAuth('verify-email', {
       method: 'POST',
       body: details,
     })
+    const { payload } = await requestAuth('me')
     const currentUser = userFrom(payload)
     if (!currentUser) {
       throw new AuthRequestError('Email verification did not return an authenticated user.')

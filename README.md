@@ -328,7 +328,9 @@ HTTP 503 means one or more Cloudinary variables are missing. HTTP 502 normally m
 
 ### HTTP 401 after previously being signed in
 
-Sessions expire after seven days and are invalidated by password changes, account soft deletion, email/role changes, or session-version changes. Sign in again. Deleted or unverified users cannot establish a valid session.
+Sessions expire after seven days and are invalidated by password changes, account soft deletion, email/role changes, or session-version changes. `JWT_SECRET` must remain unchanged between deployments or every existing session becomes invalid. `OTP_HASH_SECRET` protects OTP codes and does not control the login lifetime.
+
+The Render frontend and API use different origins, so production cookies are `Secure`, `SameSite=None`, and partitioned for browsers that block ordinary third-party cookies. After deploying a cookie change, sign out and sign in once to replace the old cookie. Deleted or unverified users cannot establish a valid session.
 
 ### `npm ci` reports an unsupported Node version
 
