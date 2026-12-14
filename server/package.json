@@ -4,8 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "check": "node --check index.js && node --check auth.js && node --check emailOtp.js && node --check items.js && node --check claims.js && node --check adminItems.js && node --check adminClaims.js && node --check adminUsers.js && node --check profile.js && node --check scripts/seed_demo.mjs",
+    "test": "node --test tests/api-smoke.test.mjs",
+    "test:api": "node --test tests/api-smoke.test.mjs",
+    "check": "node --check index.js && node --check auth.js && node --check emailOtp.js && node --check items.js && node --check claims.js && node --check adminItems.js && node --check adminClaims.js && node --check adminUsers.js && node --check profile.js && node --check scripts/seed_demo.mjs && node --check tests/api-smoke.test.mjs",
     "dev": "node --watch index.js",
     "start": "node index.js",
     "seed:demo": "node scripts/seed_demo.mjs"

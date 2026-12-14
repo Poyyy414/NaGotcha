@@ -45,18 +45,40 @@ begin
   -- This must not run again, because later pending reports require admin review.
   if added_review_status then
     update public.items set review_status = 'approved';
+  end if;
+end
+$$;
 
+-- Repair constraints too if an older migration stopped after adding columns.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.items'::regclass
+      and conname = 'items_pending_review_metadata_check'
+  ) then
     alter table public.items
       add constraint items_pending_review_metadata_check
-        check (review_status <> 'pending' or (reviewed_by is null and reviewed_at is null)),
+      check (review_status <> 'pending' or (reviewed_by is null and reviewed_at is null));
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.items'::regclass
+      and conname = 'items_rejected_review_note_check'
+  ) then
+    alter table public.items
       add constraint items_rejected_review_note_check
-        check (review_status <> 'rejected' or review_note is not null);
+      check (review_status <> 'rejected' or review_note is not null);
   end if;
 end
 $$;
 
 create index if not exists items_review_queue
   on public.items (review_status, status, created_at);
+create index if not exists items_reviewed_by_idx
+  on public.items (reviewed_by)
+  where reviewed_by is not null;
 
 create or replace function public.review_item(
   p_item bigint,
@@ -66,7 +88,7 @@ create or replace function public.review_item(
 )
 returns void
 language plpgsql
-set search_path = public, pg_temp
+set search_path = pg_catalog, public, pg_temp
 as $$
 begin
   if p_decision not in ('approved', 'rejected') then
@@ -105,7 +127,7 @@ $$;
 create or replace function public.check_claim()
 returns trigger
 language plpgsql
-set search_path = public, pg_temp
+set search_path = pg_catalog, public, pg_temp
 as $$
 declare
   item_record public.items;

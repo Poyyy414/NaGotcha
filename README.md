@@ -2,11 +2,9 @@
 
 NaGotcha! is a responsive campus lost-and-found web application. Campus users can create and verify an account, report lost or found items, browse approved reports, submit ownership claims, and track their activity. Administrators review reports and claims, record physical handovers, view dashboard counts, and manage user accounts with soft deletion.
 
-## Repository completeness warning
+## Reproducible project artifacts
 
-A clean database cannot currently be built from this repository alone. The application and migration files refer to a base `database/schema.sql`, but that file is not present in the working tree or the only Git commit. The server also calls `review_claim` and `complete_handover` and reads handover columns that are not created by either checked-in migration. No database test SQL is checked in.
-
-If you already have the working Supabase database, the application can use it. For a new Supabase project, restore the missing base schema and the missing claim/handover SQL from the team's authoritative source before continuing. Do not infer or improvise a production schema from the JavaScript files.
+The repository includes the clean Supabase base schema, ordered migrations, rollback-safe database tests, read-only API smoke tests, fake demo seed, Render deployment blueprint, environment examples, and documented production CORS policy. Use only the checked-in PostgreSQL files; an older downloaded `schema.sql` containing Baker LMS/MySQL tables is unrelated to NaGotcha.
 
 ## Features
 
@@ -50,16 +48,25 @@ This project does not use Supabase Auth. The Express server uses a server-only S
 NaGotcha/
 |-- README.md
 |-- .gitignore
+|-- render.yaml                    # Render API and static-site blueprint
+|-- database/
+|   |-- schema.sql                 # Clean Supabase base schema
+|   `-- tests/                     # Transactional SQL workflow/security tests
+|-- docs/
+|   `-- production-deployment.md  # Production topology and CORS policy
 |-- client/
 |   |-- public/                 # Favicon and public icons
 |   |-- src/                    # React pages, layouts, API clients, and styles
-|   |-- .env.example            # Documents that the client needs no env values
+|   |-- .env.example            # Public API-origin build setting
 |   |-- package.json
 |   `-- vite.config.js          # Proxies /api to localhost:5000 in development
 |-- server/
 |   |-- migrations/
 |   |   |-- 20261208_email_otp.sql
-|   |   `-- 20261209_item_approval.sql
+|   |   |-- 20261209_item_approval.sql
+|   |   `-- 20261210_claim_review_handover.sql
+|   |-- tests/
+|   |   `-- api-smoke.test.mjs  # Read-only health/access/data-leak checks
 |   |-- scripts/
 |   |   `-- seed_demo.mjs       # Explicitly confirmed fake demo data seed
 |   |-- .env.example
@@ -77,8 +84,6 @@ NaGotcha/
 `-- shared/
     `-- itemCategories.mjs      # Category list shared by client and server
 ```
-
-The expected `database/schema.sql` directory/file is not currently present.
 
 ## Installation
 
@@ -113,11 +118,11 @@ npm ci
 Copy-Item .env.example .env
 ```
 
-The current client does not read environment variables, so copying its example is optional. In development, Vite sends relative `/api` requests to `http://localhost:5000` using `client/vite.config.js`.
+Leave `VITE_API_URL` empty locally so Vite sends relative `/api` requests to `http://localhost:5000`. Set it to the public Express origin only for a split production deployment.
 
 ### 4. Prepare Supabase
 
-Create or select a Supabase project, then open its SQL Editor. Apply the database files in the ordered list below. A new installation is blocked until the missing base schema and claim/handover definitions are restored.
+Create or select a Supabase project, then open its SQL Editor. Apply `database/schema.sql` first, then every file in `server/migrations/` in filename order. Finally, run the files in `database/tests/` in filename order against development or staging.
 
 After applying SQL, obtain these values from the Supabase project settings:
 
@@ -165,15 +170,17 @@ Open the URL printed by Vite, normally `http://localhost:5173`. The API health e
 
 ## Database installation order and rerun safety
 
-| Order | File or required definition | Present? | Safe to rerun? | Notes |
-| ---: | --- | :---: | :---: | --- |
-| 1 | `database/schema.sql` | No | Unknown | Required base tables include at least `users`, `items`, and `claims`. Restore the authoritative file before a clean install. |
-| 2 | `server/migrations/20261208_email_otp.sql` | Yes | Yes, on the expected schema | Adds verification/session columns, OTP table, indexes, functions, RLS, and service-role grants with `IF NOT EXISTS`/`CREATE OR REPLACE`. It does not repair an incompatible pre-existing OTP table. |
-| 3 | `server/migrations/20261209_item_approval.sql` | Yes | Yes, on the expected schema | Adds report-review fields/index/function and replaces the claim guard. Its guarded first-install data update runs only when `review_status` is first added. It does not repair every possible partially applied older migration. |
-| 4 | Claim review/handover SQL | No | Unknown | The running server expects `review_claim`, `complete_handover`, `items.handed_over_by`, and `items.handed_over_at`. These must be in the restored base schema or a missing later migration. |
-| 5 | Database test SQL | No | Not applicable | No checked-in SQL test file exists. Restore the project's tests before claiming database verification. |
+| Order | File | Safe to rerun? | Notes |
+| ---: | --- | :---: | --- |
+| 1 | `database/schema.sql` | Clean projects only | Creates `users`, `items`, and `claims`, constraints, indexes, RLS, and service-role grants. It inserts no accounts or reports. |
+| 2 | `server/migrations/20261208_email_otp.sql` | Yes, on the expected schema | Adds verification/session fields, OTP storage, rate-limit functions, RLS, and grants. |
+| 3 | `server/migrations/20261209_item_approval.sql` | Yes | Adds report-review fields, constraints, indexes, review function, and approved-report claim guard. Existing reports are auto-approved only when the review column is first installed. |
+| 4 | `server/migrations/20261210_claim_review_handover.sql` | Yes | Adds/repairs handover metadata, claim indexes and trigger, claim review, competing-claim rejection, and return recording. |
+| 5 | `database/tests/001_workflows.sql` | Yes | Inserts fake transactional data and rolls it all back. |
+| 6 | `database/tests/002_auth_otp.sql` | Yes | Tests invalid, valid, and reused OTP hashes inside a rolled-back transaction. |
+| 7 | `database/tests/003_security_contract.sql` | Yes | Read-only RLS, privilege, function, and index checks. |
 
-Run each SQL file as a complete script in the Supabase SQL Editor. Do not rerun an older downloaded non-idempotent copy of the item-approval migration if the repository version is available.
+Run each SQL file as a complete script in the Supabase SQL Editor. Do not use older downloaded migration copies when the guarded repository versions are available.
 
 ## Creating the first administrator
 
@@ -221,7 +228,7 @@ npm run lint
 npm run build
 ```
 
-Server syntax and smoke checks:
+Server syntax checks:
 
 ```powershell
 cd server
@@ -236,11 +243,25 @@ Expected health response:
 {"ok":true}
 ```
 
-There is no implemented server test suite: `server/package.json` still contains the default failing `npm test` placeholder. There is also no database test SQL in this repository. These are known documentation gaps, not passing tests.
+With the server running in another terminal, run the read-only API suite:
+
+```powershell
+cd server
+npm test
+```
+
+To test a deployed API instead:
+
+```powershell
+$env:TEST_API_URL='https://nagotcha.onrender.com'
+npm test
+```
+
+Database test instructions are in `database/tests/README.md`. They require the full schema and migrations and should be run in development or staging before production.
 
 ## Environment variables
 
-The complete server list, placeholders, and one-line descriptions are in `server/.env.example`. The client currently reads no environment variables; `client/.env.example` records that fact. Variables found in local files but not referenced by source code are intentionally excluded.
+The complete server list, placeholders, and one-line descriptions are in `server/.env.example`. `client/.env.example` documents the public `VITE_API_URL` build setting. Variables found in local files but not referenced by source code are intentionally excluded.
 
 ## Git and secret-handling audit
 
@@ -254,7 +275,7 @@ The root `.gitignore` now excludes:
 
 Audit results for the current repository:
 
-- Git history contains one commit.
+- The available Git history was scanned during the documentation audit.
 - No real `.env` file appears in the tracked file list or history.
 - A high-confidence pattern scan found no application API keys, private keys, or JWTs in first-party source or the two DOCX files.
 - Similar patterns occur inside tracked third-party `server/node_modules` documentation/source/tests; inspection identified them as vendor examples, parser patterns, or fixtures, not project credentials.
@@ -292,7 +313,7 @@ Create `server/.env` from the example, fill both values, and restart the server.
 
 ### Login, registration, or admin pages return HTTP 500
 
-Check the server terminal for the safe database error code. Confirm the correct Supabase project is configured and that the base schema plus all migrations/functions are installed. A clean install is not reproducible until the missing SQL listed above is restored.
+Check the server terminal for the safe database error code. Confirm the correct Supabase project is configured and that `database/schema.sql` plus every ordered migration were installed successfully.
 
 ### Admin report page says reports could not be loaded
 
@@ -336,17 +357,10 @@ The Render frontend and API use different origins, so production cookies are `Se
 
 Upgrade to Node 22.12.0 or newer; Node 24 is the tested version. Delete no lockfile to bypass an engine error.
 
-### `npm test` fails immediately in `server`
+### `npm test` cannot reach the API
 
-This is expected until a server test suite is added. The current script is the package-initializer placeholder and intentionally exits with failure.
+Start the server in another terminal with `npm run dev`, or set `TEST_API_URL` to a deployed API origin. The suite is intentionally read-only and does not create users, reports, or claims.
 
-## Known missing or unclear project artifacts
+## Project artifact status
 
-- `database/schema.sql`
-- SQL definitions/migration for claim review and completed handovers, unless they belong to the missing base schema
-- Database test scripts referenced by the setup request
-- Automated server/API tests
-- A production deployment configuration and configurable server port (port 5000 is hardcoded)
-- A documented production reverse proxy or cross-origin policy; the current development setup relies on Vite's same-origin `/api` proxy
-
-These items are listed rather than guessed so that the repository documentation remains reproducible and honest.
+The previously missing schema, claim/handover migration, database tests, API smoke tests, deployment configuration, configurable port, and production cross-origin documentation are now checked in. Environment-specific secrets and live service settings remain outside Git by design.
